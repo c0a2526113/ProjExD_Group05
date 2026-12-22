@@ -1,10 +1,7 @@
 import os
-import random
 import sys
 
 import pygame as pg
-
-import sound_manager
 
 # このファイルがあるフォルダを基準に画像や音を読み込む
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
@@ -12,122 +9,89 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 WIDTH = 960
 HEIGHT = 640
 NUM_STAGES = 5  # メンバー5人分の成長イベント数
-TIME_LIMIT_SEC = 60  # 育成の制限時間（秒）
 BOSS_NAME = "ラスボス"
-BOSS_MP = 60  # ボスのMP（最終バランス調整で変更）
-
-# MPごとの進化ライン（あとで数字を変えるだけで調整できる）
-MP_NORMAL = 20
-MP_MUSCLE = 40
-MP_COMPUTER = 60
-
-# 画像ファイルのパス（通常こうかとんだけpng、ボス１は全角の１）
-CHAR_IMAGE_PATHS = {
-    "赤ちゃんこうかとん": "picture/赤ちゃんこうかとん.jpg",
-    "通常こうかとん": "picture/通常こうかとん.png",
-    "ムキムキこうかとん": "picture/ムキムキこうかとん.jpg",
-    "コンピュータこうかとん": "picture/コンピュータこうかとん.jpg",
-}
-BOSS_IMAGE_PATH = "picture/ボス１.jpg"
+BOSS_TARGET_POWER = 60  # 勝利に必要な総合力
 
 WHITE = (255, 255, 255)
 BLACK = (30, 30, 30)
 BG_COLOR = (235, 245, 255)
 TITLE_BG_COLOR = (220, 238, 255)
-BOSS_BG_COLOR = (45, 30, 60)
+BOSS_BG_COLOR = (50, 35, 60)
 BLUE = (80, 150, 230)
 GREEN = (80, 180, 120)
 RED = (210, 80, 80)
 
 
-def load_font(size: int) -> pg.font.Font:
-    """
-    日本語フォントを読み込む関数（高速化のため直接パスを指定）。
-    引数：size（文字サイズ）
-    戻り値：フォントオブジェクト
-    """
-    font_path = "C:/Windows/Fonts/meiryo.ttc"
-    if os.path.exists(font_path):
-        return pg.font.Font(font_path, size)
-    return pg.font.SysFont(None, size)
-
-
-def load_image_scaled(path: str, target_height: int) -> pg.Surface | None:
-    """
-    画像を読み込み、縦横比を保って指定の高さに拡大・縮小する関数。
-    引数：path（画像ファイルパス），target_height（表示したい高さ）
-    戻り値：Surface（見つからなければNone）
-    """
-    if not os.path.exists(path):
-        return None
-    img = pg.image.load(path)
-    orig_w, orig_h = img.get_size()
-    new_w = int(orig_w * target_height / orig_h)
-    return pg.transform.scale(img, (new_w, target_height))
-
-
 class Character:
     """
-    育成するキャラクターのMPと成長画像・描画を管理するクラス。
+    育成するキャラクターのステータスと描画を管理するクラス。
     """
 
-    def __init__(self, char_images: dict[str, pg.Surface | None]) -> None:
+    def __init__(self) -> None:
         """
-        初期ステータスと画像辞書を設定する。
-        引数：char_images（成長名→画像の辞書）
+        初期ステータスを設定する。
         """
-        self.mp: int = 10
-        self.event_count: int = 0  # 追加イベントを行った回数
-        self.images = char_images
+        self.hp: int = 30
+        self.power: int = 10
+        self.happiness: int = 20
+        self.stage: int = 0  # 完了した成長イベントの数
 
-    def add_mp(self, amount: int) -> None:
+    def add_stats(self, hp: int, power: int, happiness: int) -> None:
         """
-        MPを増減させ、進化して姿が変わったら落ブルSEを鳴らすメソッド。
-        引数：amount（MPの変化量）
+        ステータスを増減させるメソッド。
+        引数：hp（体力変化量），power（力変化量），happiness（機嫌変化量）
         戻り値：なし
         """
-        old_growth = self.get_growth_name()
-        self.mp += amount
-        if self.mp < 0:
-            self.mp = 0
-        if amount > 0 and self.get_growth_name() != old_growth:
-            sound_manager.play_se("ochiburu")
+        self.hp += hp
+        self.power += power
+        self.happiness += happiness
+
+        if self.hp < 1:
+            self.hp = 1
+        if self.power < 1:
+            self.power = 1
+        if self.happiness < 0:
+            self.happiness = 0
 
     def get_growth_name(self) -> str:
         """
-        現在のMPに応じたキャラクターの名前を返すメソッド。
+        進行度に応じた成長段階の名前を返すメソッド。
         引数：なし
         戻り値：成長段階の文字列
         """
-        if self.mp >= MP_COMPUTER:
-            return "コンピュータこうかとん"
-        if self.mp >= MP_MUSCLE:
-            return "ムキムキこうかとん"
-        if self.mp >= MP_NORMAL:
-            return "通常こうかとん"
-        return "赤ちゃんこうかとん"
+        if self.stage <= 1:
+            return "赤ちゃん"
+        if self.stage <= 3:
+            return "こども"
+        return "おとな"
+
+    def get_battle_score(self) -> int:
+        """
+        ラスボス戦の判定に使う総合力を返すメソッド。
+        引数：なし
+        戻り値：総合力の整数値
+        """
+        return self.power + self.hp // 3 + self.happiness // 4
 
     def draw(self, screen: pg.Surface, center: tuple[int, int]) -> None:
         """
-        現在のMPに対応する画像を白い枠の中に描画するメソッド。
+        キャラクターを画面に描画するメソッド（後で画像に差し替える）。
         引数：screen（画面Surface），center（中心座標タプル）
         戻り値：なし
         """
-        frame_rct = pg.Rect(0, 0, 260, 240)
-        frame_rct.center = center
-        pg.draw.rect(screen, WHITE, frame_rct)
-        pg.draw.rect(screen, BLACK, frame_rct, 3)
-
         growth = self.get_growth_name()
-        img = self.images.get(growth)
-        if img is not None:
-            img_rct = img.get_rect()
-            img_rct.center = center
-            screen.blit(img, img_rct)
+        if growth == "赤ちゃん":
+            radius = 45
+            color = (255, 210, 220)
+        elif growth == "こども":
+            radius = 60
+            color = (255, 190, 140)
         else:
-            # 画像が見つからない場合の仮表示
-            pg.draw.circle(screen, BLUE, center, 60)
-            pg.draw.circle(screen, BLACK, center, 60, 3)
+            radius = 75
+            color = (140, 200, 255)
+
+        pg.draw.circle(screen, color, center, radius)
+        pg.draw.circle(screen, BLACK, center, radius, 3)
 
 
 class Button:
@@ -175,6 +139,314 @@ class Button:
         return False
 
 
+class ReversalMinigame:
+    """
+    5秒以内にボタンを押すミニゲーム。
+    成功するとMP500、失敗するとMP0を返す。
+    """
+
+    def __init__(self, screen, clock):
+        self.screen = screen
+        self.clock = clock
+        self.width, self.height = screen.get_size()
+
+        self.font_lg = load_font(65)
+        self.font_md = load_font(42)
+
+        self.button = pg.Rect(
+            self.width // 2 - 125,
+            self.height // 2 - 10,
+            250,
+            110
+        )
+
+        self.start_ticks = 0
+        self.result_ticks = 0
+        self.result = None
+        self.particles = []
+
+    def start(self):
+        """ミニゲームの初期化"""
+        self.start_ticks = pg.time.get_ticks()
+        self.result = None
+        self.particles = []
+
+    def check_result(self):
+        """75％の確率で成功判定"""
+        if random.randint(1, 100) <= 75:
+            self.result = "success"
+
+            # 成功時だけ落ちブル音を鳴らす
+            sound_manager.play_se("ochiburu")
+
+            # 虹色演出用の粒子を作成
+            for _ in range(120):
+                self.particles.append([
+                    self.width // 2,
+                    self.height // 2,
+                    random.uniform(-8, 8),
+                    random.uniform(-8, 8),
+                    random.random()
+                ])
+
+        else:
+            self.result = "failure"
+
+        self.result_ticks = pg.time.get_ticks()
+
+    def draw_background(self):
+        """赤・金・紫のネオン背景"""
+        import math
+
+        now = pg.time.get_ticks()
+        pulse = int(20 + abs(20 * math.sin(now / 180)))
+
+        self.screen.fill((15, 0, 25))
+
+        pg.draw.circle(
+            self.screen, (120, 0, 35),
+            (self.width // 5, self.height // 3),
+            180 + pulse
+        )
+
+        pg.draw.circle(
+            self.screen, (130, 85, 0),
+            (self.width * 4 // 5, self.height // 3),
+            170 + pulse
+        )
+
+        pg.draw.circle(
+            self.screen, (75, 0, 120),
+            (self.width // 2, self.height * 4 // 5),
+            220 + pulse
+        )
+
+        overlay = pg.Surface(
+            (self.width, self.height),
+            pg.SRCALPHA
+        )
+        overlay.fill((0, 0, 0, 150))
+        self.screen.blit(overlay, (0, 0))
+
+        border_color = (
+            255,
+            150 + int(70 * abs(math.sin(now / 150))),
+            30
+        )
+
+        pg.draw.rect(
+            self.screen,
+            border_color,
+            (10, 10, self.width - 20, self.height - 20),
+            5,
+            border_radius=20
+        )
+
+    def draw_button(self):
+        """中央の押せボタン"""
+        import math
+
+        now = pg.time.get_ticks()
+
+        push_text = self.font_lg.render(
+            "押せ！", True, (255, 255, 255)
+        )
+
+        self.screen.blit(
+            push_text,
+            push_text.get_rect(
+                center=(self.width // 2, self.button.top - 65)
+            )
+        )
+
+        glow = 12 + int(5 * abs(math.sin(now / 100)))
+
+        pg.draw.rect(
+            self.screen,
+            (255, 0, 70),
+            self.button.inflate(glow * 2, glow * 2),
+            border_radius=25
+        )
+
+        pg.draw.rect(
+            self.screen,
+            (180, 0, 40),
+            self.button,
+            border_radius=20
+        )
+
+        pg.draw.rect(
+            self.screen,
+            (255, 210, 80),
+            self.button,
+            5,
+            border_radius=20
+        )
+
+        text = self.font_md.render(
+            "PUSH!", True, (255, 255, 255)
+        )
+
+        self.screen.blit(
+            text,
+            text.get_rect(center=self.button.center)
+        )
+
+    def draw_timer(self):
+        """残り時間とゲージ"""
+        elapsed = (
+            pg.time.get_ticks() - self.start_ticks
+        ) / 1000
+
+        remaining = max(0, 5 - elapsed)
+
+        timer = self.font_md.render(
+            f"{remaining:.1f}", True, (255, 220, 50)
+        )
+
+        self.screen.blit(
+            timer,
+            timer.get_rect(
+                center=(self.width // 2, self.height // 5)
+            )
+        )
+
+        gauge_width = int(
+            (self.width - 100) * remaining / 5
+        )
+
+        pg.draw.rect(
+            self.screen,
+            (60, 30, 30),
+            (50, self.height - 65, self.width - 100, 20),
+            border_radius=10
+        )
+
+        pg.draw.rect(
+            self.screen,
+            (255, 40, 40),
+            (50, self.height - 65, gauge_width, 20),
+            border_radius=10
+        )
+
+    def draw_success(self):
+        """成功時の虹色演出"""
+        import colorsys
+
+        now = pg.time.get_ticks()
+        hue = (now / 1500) % 1
+        rgb = colorsys.hsv_to_rgb(hue, 1, 1)
+
+        rainbow = tuple(int(c * 255) for c in rgb)
+
+        pg.draw.rect(
+            self.screen,
+            rainbow,
+            (0, 0, self.width, self.height),
+            18
+        )
+
+        for particle in self.particles:
+            particle[0] += particle[2]
+            particle[1] += particle[3]
+            particle[4] += 0.015
+
+            hue = particle[4] % 1
+            rgb = colorsys.hsv_to_rgb(hue, 1, 1)
+            color = tuple(int(c * 255) for c in rgb)
+
+            pg.draw.circle(
+                self.screen,
+                color,
+                (int(particle[0]), int(particle[1])),
+                5
+            )
+
+        text = self.font_lg.render(
+            "大当たり！！", True, (255, 255, 255)
+        )
+
+        self.screen.blit(
+            text,
+            text.get_rect(
+                center=(self.width // 2, self.height // 2 - 60)
+            )
+        )
+
+        mp_text = self.font_md.render(
+            "MP +500", True, (255, 230, 50)
+        )
+
+        self.screen.blit(
+            mp_text,
+            mp_text.get_rect(
+                center=(self.width // 2, self.height // 2 + 30)
+            )
+        )
+
+    def draw_failure(self):
+        """失敗時の表示"""
+        text = self.font_lg.render(
+            "終了…", True, (180, 180, 180)
+        )
+
+        self.screen.blit(
+            text,
+            text.get_rect(
+                center=(self.width // 2, self.height // 2)
+            )
+        )
+
+    def run(self):
+        """ミニゲームを実行する"""
+        self.start()
+
+        while True:
+            self.clock.tick(60)
+            now = pg.time.get_ticks()
+
+            for event in pg.event.get():
+                if event.type == pg.QUIT:
+                    return None
+
+                if self.result is None:
+                    if event.type == pg.MOUSEBUTTONDOWN:
+                        if event.button == 1:
+                            if self.button.collidepoint(event.pos):
+                                self.check_result()
+
+            # 5秒経過したら失敗
+            if self.result is None:
+                elapsed = (
+                    now - self.start_ticks
+                ) / 1000
+
+                if elapsed >= 5:
+                    self.result = "failure"
+                    self.result_ticks = now
+
+            self.draw_background()
+
+            if self.result is None:
+                self.draw_timer()
+                self.draw_button()
+
+            elif self.result == "success":
+                self.draw_success()
+
+            else:
+                self.draw_failure()
+
+            pg.display.update()
+
+            # 結果表示後1.3秒で終了
+            if self.result is not None:
+                if now - self.result_ticks >= 1300:
+                    if self.result == "success":
+                        return 500
+                    return 0
+
+
 def draw_text(
     screen: pg.Surface,
     font: pg.font.Font,
@@ -198,115 +470,52 @@ def draw_text(
         screen.blit(text_img, pos)
 
 
-def get_remaining_sec(start_ticks: int) -> int:
+def draw_status(screen: pg.Surface, font: pg.font.Font, char: Character) -> None:
     """
-    制限時間までの残り秒数を返す関数。
-    引数：start_ticks（育成開始時のpg.time.get_ticks()の値）
-    戻り値：残り秒数（0以上）
-    """
-    elapsed_sec = (pg.time.get_ticks() - start_ticks) // 1000
-    remaining = TIME_LIMIT_SEC - elapsed_sec
-    if remaining < 0:
-        return 0
-    return remaining
-
-
-def draw_status(
-    screen: pg.Surface,
-    font: pg.font.Font,
-    char: Character,
-    remaining_sec: int,
-) -> None:
-    """
-    画面上部に残り時間・成長段階・現在のMP・イベント回数を表示する関数。
-    引数：screen（画面Surface），font（フォント），
-          char（Characterインスタンス），remaining_sec（残り秒数）
+    画面上部に成長段階と現在のステータスを表示する関数。
+    引数：screen（画面Surface），font（フォント），char（Characterインスタンス）
     戻り値：なし
     """
     panel = pg.Rect(20, 20, WIDTH - 40, 80)
     pg.draw.rect(screen, WHITE, panel)
     pg.draw.rect(screen, BLACK, panel, 2)
 
-    top_text = f"すがた：{char.get_growth_name()}  イベント回数：{char.event_count}回"
-    stats_text = f"MP：{char.mp}"
-    time_text = f"のこり {remaining_sec} 秒"
-    time_color = RED if remaining_sec <= 10 else BLACK
-
-    draw_text(screen, font, top_text, (45, 32), BLACK)
+    stage_text = f"成長イベント {char.stage + 1} / {NUM_STAGES}（{char.get_growth_name()}）"
+    stats_text = f"たいりょく: {char.hp}   ちから: {char.power}   ごきげん: {char.happiness}"
+    draw_text(screen, font, stage_text, (45, 32), BLACK)
     draw_text(screen, font, stats_text, (45, 62), BLACK)
-    draw_text(screen, font, time_text, (WIDTH - 220, 45), time_color)
-
-
-def draw_boss_image(
-    screen: pg.Surface,
-    boss_img: pg.Surface | None,
-    center: tuple[int, int],
-) -> None:
-    """
-    ボス画像を白い枠の中に描画する関数。
-    引数：screen（画面Surface），boss_img（ボス画像SurfaceまたはNone），center（中心座標）
-    戻り値：なし
-    """
-    frame_rct = pg.Rect(0, 0, 260, 240)
-    frame_rct.center = center
-    pg.draw.rect(screen, WHITE, frame_rct)
-    pg.draw.rect(screen, RED, frame_rct, 4)
-
-    if boss_img is not None:
-        img_rct = boss_img.get_rect()
-        img_rct.center = center
-        screen.blit(boss_img, img_rct)
-    else:
-        pg.draw.rect(screen, RED, (center[0] - 75, center[1] - 75, 150, 150))
 
 
 def run_placeholder_event(
     screen: pg.Surface,
     clock: pg.time.Clock,
     char: Character,
-    event_num: int,
-    start_ticks: int,
-    font_md: pg.font.Font,
-    font_sm: pg.font.Font,
+    stage_num: int,
 ) -> bool:
     """
     仮の成長イベント画面を実行する関数。
-    画面クリックまたはSpaceキーでイベント終了し、自動で次のイベントへ進む。
-    引数：screen（画面Surface），clock（Clock），char（Character），
-          event_num（イベント番号），start_ticks（開始時刻），
-          font_md（中フォント），font_sm（小フォント）
-    戻り値：通常終了または時間切れならTrue，ウィンドウの×が押されたらFalse
+    引数：screen（画面Surface），clock（Clock），char（Character），stage_num（番号）
+    戻り値：通常終了ならTrue，ウィンドウの×が押されたらFalse
     """
-    last_tick_sec = get_remaining_sec(start_ticks)
-    sound_manager.play_bgm("event")
+    font_md = pg.font.SysFont("meiryo", 28)
+    font_sm = pg.font.SysFont("meiryo", 22)
+    btn_next = Button((355, 480, 250, 75), "成長してつぎへ", GREEN)
 
     while True:
-        remaining_sec = get_remaining_sec(start_ticks)
-        if remaining_sec <= 0:
-            return True
-        if remaining_sec <= 10 and remaining_sec != last_tick_sec:
-            sound_manager.play_se("tick")
-            last_tick_sec = remaining_sec
-
         for event in pg.event.get():
             if event.type == pg.QUIT:
                 return False
             if event.type == pg.MOUSEBUTTONDOWN:
-                sound_manager.play_se("radar_near")
-                char.add_mp(10)
-                return True
-            if event.type == pg.KEYDOWN and event.key == pg.K_SPACE:
-                sound_manager.play_se("radar_near")
-                char.add_mp(10)
-                return True
+                if btn_next.is_clicked(event.pos):
+                    char.add_stats(5, 5, 5)
+                    return True
 
         screen.fill(BG_COLOR)
-        draw_status(screen, font_sm, char, remaining_sec)
-        char.draw(screen, (WIDTH // 2, 265))
-        msg = f"イベント {event_num}（ここにメンバーの追加機能が入ります）"
-        hint = "※ 仮動作：クリック または Spaceキー で次へ"
-        draw_text(screen, font_md, msg, (WIDTH // 2, 435), BLACK, center=True)
-        draw_text(screen, font_sm, hint, (WIDTH // 2, 490), BLUE, center=True)
+        draw_status(screen, font_sm, char)
+        char.draw(screen, (WIDTH // 2, 260))
+        msg = f"イベント {stage_num}（ここにメンバーの追加機能が入ります）"
+        draw_text(screen, font_md, msg, (WIDTH // 2, 415), BLACK, center=True)
+        btn_next.draw(screen, font_md)
 
         pg.display.update()
         clock.tick(60)
@@ -314,7 +523,7 @@ def run_placeholder_event(
 
 def main() -> None:
     """
-    ゲーム全体の進行を管理する関数（スタート → ランダム連続イベント → 強制ラスボス）。
+    ゲーム全体の進行を管理する関数（スタート → 5つの成長イベント → ラスボス）。
     引数：なし
     戻り値：なし
     """
@@ -322,58 +531,31 @@ def main() -> None:
     screen = pg.display.set_mode((WIDTH, HEIGHT))
     clock = pg.time.Clock()
 
-    # 音声（SE）を最初に1回だけ読み込む
-    sound_manager.init_sounds()
+    font_lg = pg.font.SysFont("meiryo", 40)
+    font_md = pg.font.SysFont("meiryo", 26)
 
-    font_lg = load_font(40)
-    font_md = load_font(26)
-    font_sm = load_font(22)
-
-    # キャラクター画像とボス画像を最初に1回だけ読み込む
-    char_images = {
-        name: load_image_scaled(path, 210)
-        for name, path in CHAR_IMAGE_PATHS.items()
-    }
-    boss_img = load_image_scaled(BOSS_IMAGE_PATH, 210)
-
-    char = Character(char_images)
-    start_ticks = 0
-    state = "start"  # 現在の画面（start / playing / boss / result）
+    char = Character()
+    state = "start"  # 現在の画面（start / stage / boss / result）
     result_text = ""
 
-    btn_start = Button((355, 470, 250, 80), "スタート", BLUE)
+    btn_start = Button((355, 450, 250, 80), "スタート", BLUE)
     btn_fight = Button((355, 480, 250, 80), "たたかう！", RED)
     btn_retry = Button((355, 480, 250, 80), "もういちど", GREEN)
 
     while True:
-        # プレイ中は自動でランダムな追加イベントを繰り返し、時間切れで強制ボス戦
-        if state == "playing":
-            if get_remaining_sec(start_ticks) <= 0:
-                state = "boss"
-                sound_manager.play_bgm("boss")
-                sound_manager.play_se("sakibare")  # ボス戦突入で先バレ音
-                continue
-
-            event_num = random.randint(1, NUM_STAGES)
-            sound_manager.play_se("warp")
-            keep_running = run_placeholder_event(
-                screen,
-                clock,
-                char,
-                event_num,
-                start_ticks,
-                font_md,
-                font_sm,
-            )
-            if not keep_running:
-                return
-
-            if get_remaining_sec(start_ticks) <= 0:
-                state = "boss"
-                sound_manager.play_bgm("boss")
-                sound_manager.play_se("sakibare")
+        if state == "stage":
+            if char.stage < NUM_STAGES:
+                keep_running = run_placeholder_event(
+                    screen,
+                    clock,
+                    char,
+                    char.stage + 1,
+                )
+                if not keep_running:
+                    return
+                char.stage += 1
             else:
-                char.event_count += 1
+                state = "boss"
             continue
 
         for event in pg.event.get():
@@ -383,32 +565,18 @@ def main() -> None:
             if event.type == pg.MOUSEBUTTONDOWN:
                 if state == "start":
                     if btn_start.is_clicked(event.pos):
-                        start_ticks = pg.time.get_ticks()
-                        state = "playing"
-                        sound_manager.play_se("start")
-                        sound_manager.play_bgm("main")
+                        state = "stage"
                 elif state == "boss":
                     if btn_fight.is_clicked(event.pos):
-                        if char.mp >= BOSS_MP:
-                            sound_manager.play_se("impact_flash")
-                            if char.get_growth_name() == "コンピュータこうかとん":
-                                sound_manager.play_se("clear_high")
-                            else:
-                                sound_manager.play_se("clear_normal")
-                            result_text = (
-                                f"勝利！ {char.get_growth_name()}（MP {char.mp}）で撃破！"
-                            )
+                        score = char.get_battle_score()
+                        if score >= BOSS_TARGET_POWER:
+                            result_text = f"勝利！ 総合力 {score} で{BOSS_NAME}を倒した！"
                         else:
-                            sound_manager.play_se("radar_far")
-                            result_text = (
-                                f"敗北… MP {char.mp}（ボスMP {BOSS_MP}）"
-                            )
+                            result_text = f"敗北… 総合力 {score}（目標 {BOSS_TARGET_POWER}）"
                         state = "result"
                 elif state == "result":
                     if btn_retry.is_clicked(event.pos):
-                        sound_manager.play_se("lock")
-                        char = Character(char_images)
-                        sound_manager.stop_bgm()
+                        char = Character()
                         state = "start"
 
         if state == "start":
@@ -417,11 +585,11 @@ def main() -> None:
                 screen,
                 font_lg,
                 "育成してラスボスを倒せ！",
-                (WIDTH // 2, 130),
+                (WIDTH // 2, 180),
                 BLACK,
                 center=True,
             )
-            char.draw(screen, (WIDTH // 2, 310))
+            char.draw(screen, (WIDTH // 2, 320))
             btn_start.draw(screen, font_md)
         elif state == "boss":
             screen.fill(BOSS_BG_COLOR)
@@ -429,19 +597,18 @@ def main() -> None:
                 screen,
                 font_lg,
                 f"{BOSS_NAME}があらわれた！",
-                (WIDTH // 2, 75),
+                (WIDTH // 2, 95),
                 WHITE,
                 center=True,
             )
-            char.draw(screen, (WIDTH // 2 - 180, 265))
-            draw_text(screen, font_lg, "VS", (WIDTH // 2, 265), WHITE, center=True)
-            draw_boss_image(screen, boss_img, (WIDTH // 2 + 180, 265))
-            mp_text = f"じぶんのMP：{char.mp} vs {BOSS_NAME}のMP：{BOSS_MP}"
+            pg.draw.rect(screen, RED, (WIDTH // 2 - 90, 175, 180, 180))
+            pg.draw.rect(screen, WHITE, (WIDTH // 2 - 90, 175, 180, 180), 4)
+            score_text = f"現在の総合力：{char.get_battle_score()}"
             draw_text(
                 screen,
                 font_md,
-                mp_text,
-                (WIDTH // 2, 425),
+                score_text,
+                (WIDTH // 2, 415),
                 WHITE,
                 center=True,
             )
